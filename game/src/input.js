@@ -9,6 +9,9 @@ export function makeInput(canvas) {
     if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) e.preventDefault();
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  const clearAll = () => { keys.clear(); pressed.clear(); mouse.down = false; mouse.active = false; };
+  addEventListener('blur', clearAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearAll(); });
   canvas.addEventListener('mousemove', e => {
     const r = canvas.getBoundingClientRect();
     mouse.x = (e.clientX - r.left) / r.width;

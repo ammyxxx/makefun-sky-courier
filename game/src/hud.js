@@ -57,13 +57,17 @@ export function drawHud(ctx, state) {
     label(ctx, '⚠ STALL — nose down!', 640, 151, 21, '#ffffff', 'center');
   }
   if (state.message) label(ctx, state.message, 640, 205, 30, '#ffe27a', 'center');
-  // target arrow
+  // target arrow: centre compass when ahead, pinned to the screen edge when off-view
   if (state.targetBearing !== null) {
-    ctx.save(); ctx.translate(640, 250); ctx.rotate(state.targetBearing);
+    const b = state.targetBearing, offView = Math.abs(b) > 0.62;
+    const ax = offView ? (b > 0 ? 1218 : 62) : 640, ay = offView ? 360 : 250;
+    if (offView) { ctx.fillStyle = 'rgba(16,20,38,.72)'; ctx.beginPath(); ctx.arc(ax, ay, 40, 0, 7); ctx.fill(); }
+    ctx.save(); ctx.translate(ax, ay); ctx.rotate(b);
     ctx.fillStyle = '#ffe27a';
     ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(13, 12); ctx.lineTo(-13, 12); ctx.closePath(); ctx.fill();
     ctx.restore();
-    label(ctx, `${Math.round(state.targetDist)} m`, 640, 296, 16, '#ffffff', 'center');
+    label(ctx, `${Math.round(state.targetDist)} m`, ax, ay + 58, 16, '#ffffff', 'center');
+    if (offView) label(ctx, 'NEXT', ax, ay - 50, 14, '#ffe27a', 'center');
   }
 }
 // Valley minimap: runway, rings (next one pulsing) and the aircraft arrow.

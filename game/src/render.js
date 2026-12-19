@@ -42,6 +42,14 @@ export function drawSky(ctx, t) {
     ctx.fillRect(x, y, 2, 2);
   }
   ctx.globalAlpha = 1;
+  // layered dusk fog bands hugging the horizon
+  for (const [fy, fh, fa] of [[286, 46, .20], [318, 60, .30], [356, 74, .18]]) {
+    const fg = ctx.createLinearGradient(0, fy, 0, fy + fh);
+    fg.addColorStop(0, 'rgba(255,214,170,0)');
+    fg.addColorStop(0.5, `rgba(255,214,170,${fa})`);
+    fg.addColorStop(1, 'rgba(255,214,170,0)');
+    ctx.fillStyle = fg; ctx.fillRect(0, fy, VIEW.w, fh);
+  }
 }
 
 export function drawGround(ctx, plane, project) {

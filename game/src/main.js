@@ -22,6 +22,7 @@ function reset(mission) {
   state.mission = mission;
   state.world = buildWorld(mission);
   state.plane = newPlane();
+  state.plane.fuel = [100, 88, 72][mission]; // each route flies a different margin
   state.ringsDone = 0;
   state.timeLeft = MISSIONS[mission].time;
   state.score = 0; state.message = ''; state.paused = false;
@@ -47,9 +48,9 @@ function update(dt) {
     state.targetDist = d;
     const want = Math.atan2(next.x - p.x, next.z - p.z);
     state.targetBearing = wrapAngle(want - p.heading);
-    if (d < 110) {
+    if (d < 155) { // generous lantern-ring capture, no pixel-perfect threading
       next.done = true; state.ringsDone++;
-      const bonus = 300 + Math.round(Math.max(0, 140 - d));
+      const bonus = 300 + Math.round(Math.max(0, 180 - d));
       state.score += bonus; chime();
       if (state.ringsDone >= state.world.rings.length) {
         state.objective = 'All rings lit — land on the home runway';
@@ -124,7 +125,7 @@ function handleKeys() {
       if (['1', '2', '3'].includes(key)) { state.mission = Number(key) - 1; state.world = buildWorld(state.mission); }
       if (key === 'enter' || key === 'click') reset(state.mission);
     } else if (state.phase === 'won' || state.phase === 'lost') {
-      if (key === 'enter' || key === 'click') reset(state.mission);
+      if (key === 'enter' || key === 'click' || key === 'r') reset(state.mission);
       if (key === 'm') { state.phase = 'title'; state.plane = newPlane(); state.world = buildWorld(state.mission); }
     } else {
       if (key === 'p') state.paused = !state.paused;
