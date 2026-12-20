@@ -3,15 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sky Courier — Lantern Run</title>
+<title>Sky Courier 3D — Lantern Run</title>
 <style>
-  html,body{margin:0;height:100%;background:#0b1026;overflow:hidden;font-family:Georgia,'Times New Roman',serif}
-  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(1200px 700px at 50% 30%,#1d2a55,#0b1026)}
-  canvas{width:min(1280px,100vw);height:min(720px,100vh);display:block;box-shadow:0 24px 80px rgba(0,0,0,.55);border-radius:10px;cursor:crosshair}
+  html,body{margin:0;height:100%;overflow:hidden;background:#1b1440;font-family:Georgia,'Times New Roman',serif}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(1200px 700px at 50% 30%,#2a3566,#0b1026)}
+  #stage{position:relative;width:min(1280px,100vw);height:min(720px,100vh);box-shadow:0 24px 80px rgba(0,0,0,.55);border-radius:10px;overflow:hidden}
+  canvas.gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #hud{position:absolute;inset:0;pointer-events:none;color:#fff7e6;text-shadow:0 1px 4px rgba(0,0,0,.65)}
+  .panel{position:absolute;background:rgba(16,18,42,.68);border:1px solid rgba(255,220,170,.35);border-radius:12px;padding:10px 14px;backdrop-filter:blur(3px)}
+  #objective{top:16px;left:16px;font-size:19px;max-width:430px}
+  #objective b{color:#ffd98a}
+  #stats{top:16px;right:16px;text-align:right;font-size:17px;line-height:1.45;min-width:190px}
+  #gauges{left:16px;bottom:16px;font-size:17px;line-height:1.5;min-width:230px}
+  .bar{height:8px;background:rgba(255,255,255,.18);border-radius:5px;overflow:hidden;margin:3px 0 7px}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,#ffb347,#ffe27a)}
+  #compass{top:16px;left:50%;transform:translateX(-50%);font-size:18px;letter-spacing:2px;padding:8px 18px}
+  #msg{position:absolute;top:24%;left:0;right:0;text-align:center;font-size:34px;color:#ffe9a3}
+  #minimap{right:16px;bottom:16px;padding:8px}
+  #overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:linear-gradient(rgba(8,12,25,.30),rgba(8,12,25,.42));pointer-events:none}
+  #overlay h1{font-size:76px;margin:0;color:#fff3cf;text-shadow:0 4px 24px rgba(0,0,0,.6);letter-spacing:2px}
+  #overlay h2{font-size:30px;margin:6px 0 18px;color:#ffd98a;font-weight:normal;letter-spacing:6px}
+  #overlay p{font-size:19px;color:#fff7e6;max-width:760px;line-height:1.55;margin:6px}
+  #overlay.title{justify-content:flex-start;padding-bottom:24px;box-sizing:border-box}
+  #overlay.title h1{margin-top:28px}
+  #overlay p.intro{font-size:17px;max-width:760px;line-height:1.55;transform:translateY(-10px)}
+  #overlay.title p.controls{margin-top:auto;margin-bottom:0}
+  #overlay.end h1{transform:translateY(-8vh)}
+  #overlay.end h2{transform:translateY(-8vh)}
+  #overlay.end p{transform:translateY(-9vh)}
+  .cards{display:flex;gap:16px;margin:18px 0}
+  .cards.mission{margin:18px 0 0}
+  .cards.season-row{margin:34px 0 0}
+  .card{background:rgba(12,20,38,.78);border:1px solid rgba(255,220,170,.45);border-radius:14px;padding:16px 20px;width:230px;color:#fff7e6}
+  .cards.mission .card{width:272px;height:198px;box-sizing:border-box}
+  .card.sel{border-color:#ffe27a;box-shadow:0 0 24px rgba(255,190,90,.45)}
+  .card h3{margin:0 0 8px;color:#ffd98a;font-size:22px}
+  .card p{font-size:15px}
+  .card.season{width:150px;padding:10px 12px;pointer-events:auto;cursor:pointer}
+  .card.season h3{font-size:19px;margin:0}
+  .card.season p{font-size:13px;margin:2px}
+  .hidden{display:none!important}
+  #grade{position:absolute;inset:0;pointer-events:none;z-index:3;background:radial-gradient(115% 90% at 50% 42%,rgba(0,0,0,0) 58%,rgba(24,10,38,.34) 100%),linear-gradient(rgba(255,166,88,.07),rgba(0,0,0,0) 34%,rgba(30,16,64,.14))}
+  #hud{z-index:4}#overlay{z-index:5}
 </style>
 </head>
 <body>
-<div id="wrap"><canvas id="game" width="1280" height="720"></canvas></div>
-<script type="module" src="./src/main.js"></script>
+<div id="wrap"><div id="stage">
+  <div id="hud">
+    <div class="panel" id="objective"></div>
+    <div class="panel" id="compass"></div>
+    <div class="panel" id="stats"></div>
+    <div class="panel" id="gauges"></div>
+    <div class="panel" id="minimap"><canvas id="map" width="170" height="170"></canvas></div>
+    <div id="msg"></div>
+  </div>
+  <div id="grade"></div>
+  <div id="overlay"></div>
+</div></div>
+<script src="./vendor/three.min.js"></script>
+<script src="./src/config.js"></script>
+<script src="./vendor/photo-textures.min.js"></script>
+<script src="./src/world3d.js"></script>
+<script src="./src/plane3d.js"></script>
+<script src="./src/hud.js"></script>
+<script src="./src/main.js"></script>
 </body>
 </html>

@@ -1,137 +1,207 @@
-// Cockpit HUD: lit instrument panel, tapes, compass, mission banner, screens.
-import { VIEW, MISSIONS } from './config.js';
-import { headingDeg } from './physics.js';
-
-function panel(ctx, x, y, w, h) {
-  ctx.fillStyle = 'rgba(16,20,38,.78)';
-  ctx.strokeStyle = 'rgba(255,217,138,.65)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.roundRect(x, y, w, h, 14); ctx.fill(); ctx.stroke();
-}
-function label(ctx, text, x, y, size = 15, color = '#ffd98a', align = 'left') {
-  ctx.fillStyle = color; ctx.font = `bold ${size}px Georgia`; ctx.textAlign = align;
-  ctx.fillText(text, x, y);
-}
-function gauge(ctx, x, y, r, frac, color, text, sub) {
-  ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 7;
-  ctx.beginPath(); ctx.arc(x, y, r, Math.PI * 0.75, Math.PI * 2.25); ctx.stroke();
-  ctx.strokeStyle = color;
-  ctx.beginPath(); ctx.arc(x, y, r, Math.PI * 0.75, Math.PI * (0.75 + 1.5 * Math.max(0, Math.min(1, frac)))); ctx.stroke();
-  label(ctx, text, x, y + 6, 24, '#ffffff', 'center');
-  label(ctx, sub, x, y + 28, 13, '#ffd98a', 'center');
-}
-
-export function drawHud(ctx, state) {
-  const { plane, mission, ringsDone, timeLeft, score } = state;
-  const alt = Math.max(0, Math.round(plane.y));
-  const spd = Math.round(plane.speed * 1.94); // knots-flavoured
-  const hdg = headingDeg(plane);
-  // top mission bar
-  panel(ctx, 24, 20, 560, 74);
-  label(ctx, `✉ ${MISSIONS[mission].name}  ·  Rings ${ringsDone}/${state.world.rings.length}`, 44, 52, 24, '#ffffff');
-  label(ctx, state.objective, 44, 80, 16, '#cfe0ff');
-  panel(ctx, 980, 20, 276, 74);
-  label(ctx, `TIME ${Math.max(0, Math.ceil(timeLeft))}s`, 1118, 52, 26, timeLeft < 25 ? '#ff8a7a' : '#ffffff', 'center');
-  label(ctx, `SCORE ${score}`, 1118, 80, 17, '#ffd98a', 'center');
-  // compass strip
-  panel(ctx, 470, 20, 340, 46);
+// DOM HUD: objective, compass, gauges, minimap, title / end overlays.
+SC.makeHud = function () {
+  const el = id => document.getElementById(id);
+  const objective = el('objective'), compass = el('compass'), stats = el('stats'),
+    gauges = el('gauges'), msg = el('msg'), overlay = el('overlay'),
+    map = el('map').getContext('2d');
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  for (let i = -4; i <= 4; i++) {
-    const d = ((Math.round(hdg / 45) + i) % 8 + 8) % 8;
-    label(ctx, dirs[d], 640 + i * 40, 50, i === 0 ? 22 : 15, i === 0 ? '#ffe27a' : '#9fb6dd', 'center');
-  }
-  label(ctx, '▼', 640, 34, 14, '#ffe27a', 'center');
-  // bottom instrument panel
-  panel(ctx, 24, 560, 430, 140);
-  gauge(ctx, 105, 628, 46, spd / 330, '#7ad0ff', String(spd), 'SPEED kt');
-  gauge(ctx, 230, 628, 46, alt / 1500, '#9fe8b0', String(alt), 'ALTITUDE m');
-  gauge(ctx, 355, 628, 46, hdg / 360, '#ffd98a', String(hdg).padStart(3, '0') + '°', 'HEADING');
-  panel(ctx, 826, 560, 430, 140);
-  label(ctx, 'THROTTLE', 850, 592, 15); bar(ctx, 850, 602, 250, 16, plane.throttle, '#ffb347');
-  label(ctx, `${Math.round(plane.throttle * 100)}%`, 1120, 616, 18, '#ffffff');
-  label(ctx, 'FUEL', 850, 646, 15); bar(ctx, 850, 656, 250, 16, plane.fuel / 100, plane.fuel < 25 ? '#ff8a7a' : '#7ad0ff');
-  label(ctx, `${Math.round(plane.fuel)}`, 1120, 670, 18, '#ffffff');
-  label(ctx, 'HULL', 850, 694, 15); bar(ctx, 930, 682, 170, 14, plane.hull / 100, plane.hull < 40 ? '#ff8a7a' : '#9fe8b0');
-  drawMinimap(ctx, state);
-  if (plane.stalled) {
-    ctx.fillStyle = 'rgba(180,30,20,.85)'; ctx.beginPath(); ctx.roundRect(520, 120, 240, 48, 10); ctx.fill();
-    label(ctx, '⚠ STALL — nose down!', 640, 151, 21, '#ffffff', 'center');
-  }
-  if (state.message) label(ctx, state.message, 640, 205, 30, '#ffe27a', 'center');
-  // target arrow: centre compass when ahead, pinned to the screen edge when off-view
-  if (state.targetBearing !== null) {
-    const b = state.targetBearing, offView = Math.abs(b) > 0.62;
-    const ax = offView ? (b > 0 ? 1218 : 62) : 640, ay = offView ? 360 : 250;
-    if (offView) { ctx.fillStyle = 'rgba(16,20,38,.72)'; ctx.beginPath(); ctx.arc(ax, ay, 40, 0, 7); ctx.fill(); }
-    ctx.save(); ctx.translate(ax, ay); ctx.rotate(b);
-    ctx.fillStyle = '#ffe27a';
-    ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(13, 12); ctx.lineTo(-13, 12); ctx.closePath(); ctx.fill();
-    ctx.restore();
-    label(ctx, `${Math.round(state.targetDist)} m`, ax, ay + 58, 16, '#ffffff', 'center');
-    if (offView) label(ctx, 'NEXT', ax, ay - 50, 14, '#ffe27a', 'center');
-  }
-}
-// Valley minimap: runway, rings (next one pulsing) and the aircraft arrow.
-function drawMinimap(ctx, state) {
-  const x0 = 1102, y0 = 116, w = 154, h = 154, scale = w / 7600;
-  panel(ctx, x0, y0, w, h);
-  const px = wx => x0 + w / 2 + wx * scale, py = wz => y0 + h / 2 + wz * scale;
-  ctx.fillStyle = '#ffd98a'; ctx.fillRect(px(0) - 2, py(-520), 4, 1040 * scale);
-  label(ctx, 'HOME', px(0), py(620), 11, '#ffd98a', 'center');
-  state.world.rings.forEach((r, i) => {
-    ctx.fillStyle = r.done ? '#9fe8b0' : i === state.ringsDone ? '#ffe27a' : '#ffb347';
-    ctx.beginPath(); ctx.arc(px(r.x), py(r.z), i === state.ringsDone ? 6 : 4, 0, 7); ctx.fill();
-  });
-  const p = state.plane;
-  ctx.save(); ctx.translate(px(p.x), py(p.z)); ctx.rotate(Math.atan2(Math.sin(p.heading), -Math.cos(p.heading)));
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill();
-  ctx.restore();
-}
-function bar(ctx, x, y, w, h, frac, color) {
-  ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.beginPath(); ctx.roundRect(x, y, w, h, 7); ctx.fill();
-  ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w * Math.max(0, Math.min(1, frac)), h, 7); ctx.fill();
-}
 
-export function drawTitle(ctx, state) {
-  ctx.fillStyle = 'rgba(8,12,30,.45)'; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  label(ctx, 'SKY COURIER', 640, 150, 76, '#ffe9b8', 'center');
-  label(ctx, '— Lantern Run —', 640, 198, 34, '#ffb347', 'center');
-  label(ctx, 'Fly the mail through glowing lantern rings over the valley, then bring her home to the strip.', 640, 244, 20, '#e8efff', 'center');
-  MISSIONS.forEach((m, i) => {
-    const x = 190 + i * 310, sel = state.mission === i;
-    panel(ctx, x, 290, 280, 150);
-    if (sel) { ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(x, 290, 280, 150, 14); ctx.stroke(); }
-    label(ctx, `${i + 1}. ${m.name}`, x + 140, 332, 24, '#ffffff', 'center');
-    label(ctx, `${m.rings} rings · ${m.time}s${m.wind ? ' · wind' : ''}`, x + 140, 362, 16, '#ffd98a', 'center');
-    wrap(ctx, m.blurb, x + 140, 392, 240, 15, '#cfe0ff');
-  });
-  label(ctx, 'Press 1 / 2 / 3 to choose a mission · ENTER or CLICK to take off', 640, 510, 23, '#ffffff', 'center');
-  label(ctx, 'Mouse steers · W/S throttle · ↑↓ pitch · ←→ / A D bank · SHIFT boost · SPACE brake · P pause · R restart', 640, 552, 18, '#cfe0ff', 'center');
-  label(ctx, 'Land gently on the lit runway after the last ring. Watch fuel, hull and the stall.', 640, 586, 18, '#cfe0ff', 'center');
-}
-function wrap(ctx, text, x, y, maxW, size, color) {
-  ctx.font = `${size}px Georgia`; ctx.fillStyle = color; ctx.textAlign = 'center';
-  const words = text.split(' '); let line = '', yy = y;
-  for (const w of words) {
-    if (ctx.measureText(line + w).width > maxW) { ctx.fillText(line, x, yy); yy += size + 5; line = ''; }
-    line += w + ' ';
+  function bar(label, value, max, unit) {
+    const pct = SC.clamp(value / max * 100, 0, 100);
+    return label + ' <b>' + Math.round(value) + unit + '</b>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div>';
   }
-  ctx.fillText(line, x, yy);
-}
-
-export function drawEnd(ctx, state) {
-  ctx.fillStyle = 'rgba(8,12,30,.55)'; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  const win = state.phase === 'won';
-  label(ctx, win ? '✉ DELIVERED!' : state.plane.crashed ? '💥 DOWN IN THE VALLEY' : '⏰ OUT OF TIME', 640, 220, 58, win ? '#9fe8b0' : '#ff9a8a', 'center');
-  label(ctx, state.endText, 640, 272, 22, '#e8efff', 'center');
-  panel(ctx, 440, 310, 400, 170);
-  label(ctx, `Score            ${state.score}`, 640, 356, 24, '#ffffff', 'center');
-  label(ctx, `Rings            ${state.ringsDone}/${state.world.rings.length}`, 640, 396, 24, '#ffffff', 'center');
-  label(ctx, `Hull / Fuel      ${Math.round(state.plane.hull)} / ${Math.round(state.plane.fuel)}`, 640, 436, 24, '#ffffff', 'center');
-  label(ctx, 'ENTER / CLICK — fly again      M — mission menu', 640, 545, 22, '#ffe27a', 'center');
-}
-export function drawPaused(ctx) {
-  ctx.fillStyle = 'rgba(8,12,30,.5)'; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  label(ctx, '⏸ PAUSED', 640, 340, 52, '#ffffff', 'center');
-  label(ctx, 'P to resume · R to restart', 640, 390, 21, '#cfe0ff', 'center');
-}
+  function draw(state) {
+    const p = state.plane;
+    const headingDeg = ((Math.atan2(Math.sin(p.heading), Math.cos(p.heading)) * 180 / Math.PI) + 360) % 360;
+    const dir = dirs[Math.round(headingDeg / 45) % 8];
+    objective.innerHTML = '<b>' + SC.MISSIONS[state.mission].name + '</b><br>' + state.objective +
+      (state.targetDist ? '<br>Target ' + Math.round(state.targetDist) + ' m' : '');
+    compass.textContent = dir + '  ' + String(Math.round(headingDeg)).padStart(3, '0') + '°';
+    const mins = Math.max(0, Math.floor(state.timeLeft / 60));
+    const secs = Math.max(0, Math.floor(state.timeLeft % 60));
+    const dayNames = [[0.08, 'Dawn'], [0.3, 'Morning'], [0.47, 'Afternoon'], [0.57, 'Golden hour'],
+      [0.67, 'Dusk'], [1.01, 'Night']];
+    const dayName = (dayNames.find(d => (state.dayT || 0) < d[0]) || dayNames[5])[1];
+    const seasonName = { spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter' }[state.season] || '';
+    stats.innerHTML = seasonName + ' · ' + dayName + '<br>Score <b>' + state.score + '</b><br>' +
+      'Rings ' + state.ringsDone + ' / ' + state.rings.length + '<br>' +
+      'Time ' + mins + ':' + String(secs).padStart(2, '0') +
+      (state.paused ? '<br><b>PAUSED</b>' : '') +
+      (p.stall ? '<br><b style="color:#ff9a8a">STALL — nose down + throttle</b>' : '');
+    gauges.innerHTML =
+      bar('Speed', p.speed * 1.94, 330, ' kt') +
+      bar('Altitude', Math.max(0, p.y - 24), 1600, ' m') +
+      bar('Throttle', p.throttle * 100, 100, '%') +
+      bar('Fuel', p.fuel, 100, '') +
+      bar('Hull', p.hull, 100, '');
+    msg.textContent = state.message || '';
+    drawMap(state);
+  }
+  // Pre-rendered terrain base for the minimap: hillshaded heights, sea,
+  // sand, forest, rock and snow, with a real coastline traced from the
+  // height field. Built once (340x340, drawn scaled into the 170px map).
+  let mapBase = null;
+  function buildMapBase() {
+    const B = 256, c = document.createElement('canvas');
+    c.width = c.height = B;
+    const g = c.getContext('2d');
+    const img = g.createImageData(B, B);
+    const heights = new Float32Array(B * B);
+    const span = 9400;
+    for (let py = 0; py < B; py++) for (let px = 0; px < B; px++) {
+      const wx = (px / B - 0.5) * span, wz = (py / B - 0.5) * span;
+      heights[py * B + px] = SC.terrainHeight(wx, wz);
+    }
+    function col(h, shade) {
+      let r, gg, b;
+      if (h < 17) { const t = SC.clamp((17 - h) / 60, 0, 1); r = 52 - t * 22; gg = 118 - t * 34; b = 168 - t * 30; }
+      else if (h < 30) { r = 232; gg = 211; b = 150; }
+      else if (h < 130) { const t = (h - 30) / 100; r = 128 - t * 34; gg = 178 - t * 26; b = 96 - t * 16; }
+      else if (h < 300) { const t = (h - 130) / 170; r = 94 - t * 26; gg = 152 - t * 30; b = 80 - t * 6; }
+      else if (h < 470) { const t = (h - 300) / 170; r = 68 + t * 62; gg = 122 + t * 30; b = 74 + t * 52; }
+      else { const t = SC.clamp((h - 470) / 170, 0, 1); r = 176 + t * 76; gg = 184 + t * 68; b = 196 + t * 58; }
+      return [r * shade, gg * shade, b * shade];
+    }
+    for (let py = 0; py < B; py++) for (let px = 0; px < B; px++) {
+      const i = py * B + px, h = heights[i];
+      const hx = heights[py * B + Math.min(B - 1, px + 1)] - heights[py * B + Math.max(0, px - 1)];
+      const hz = heights[Math.min(B - 1, py + 1) * B + px] - heights[Math.max(0, py - 1) * B + px];
+      // NW light hillshade; sea stays flat
+      const shade = h < 17 ? 1 : SC.clamp(1 + (-hx * 0.9 - hz * 0.55) / 130, 0.62, 1.32);
+      let rgb = col(h, shade);
+      // coastline: land pixel touching sea gets a pale shore line
+      const coast = h >= 17 && (heights[py * B + Math.max(0, px - 1)] < 17 ||
+        heights[py * B + Math.min(B - 1, px + 1)] < 17 ||
+        heights[Math.max(0, py - 1) * B + px] < 17 ||
+        heights[Math.min(B - 1, py + 1) * B + px] < 17);
+      if (coast) rgb = [246, 231, 184];
+      img.data[i * 4] = rgb[0]; img.data[i * 4 + 1] = rgb[1];
+      img.data[i * 4 + 2] = rgb[2]; img.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+  function drawMap(state) {
+    const S = 170, mid = S / 2, scale = S / 9400;
+    const X = wx => mid + wx * scale, Y = wz => mid + wz * scale;
+    if (!mapBase) mapBase = buildMapBase();
+    map.clearRect(0, 0, S, S);
+    map.save();
+    map.beginPath(); map.arc(mid, mid, mid - 2, 0, 7); map.clip();
+    map.imageSmoothingEnabled = true;
+    map.drawImage(mapBase, 0, 0, S, S);
+    // river
+    map.strokeStyle = 'rgba(140,215,250,.95)'; map.lineWidth = 2.6;
+    map.lineCap = 'round';
+    map.beginPath();
+    for (let z = -4400; z <= 4400; z += 200) {
+      const x = X(SC.riverX(z)), y = Y(z);
+      z === -4400 ? map.moveTo(x, y) : map.lineTo(x, y);
+    }
+    map.stroke();
+    map.strokeStyle = 'rgba(255,255,255,.5)'; map.lineWidth = 0.9; map.stroke();
+    // village houses (real positions recorded by the world builder)
+    if (SC.townSpots) {
+      map.fillStyle = 'rgba(255,214,150,.95)';
+      for (const hs of SC.townSpots) map.fillRect(X(hs.x) - 1.1, Y(hs.z) - 1.1, 2.2, 2.2);
+    }
+    // runway: dark strip, white centreline dashes, threshold bars
+    const rw = SC.WORLD.runwayWid * scale, rl = SC.WORLD.runwayLen * scale;
+    map.fillStyle = '#3c414d';
+    map.fillRect(mid - rw / 2 - 0.8, mid - rl / 2, rw + 1.6, rl);
+    map.strokeStyle = '#ffffff'; map.lineWidth = 1.1;
+    map.setLineDash([3, 2.6]);
+    map.beginPath(); map.moveTo(mid, mid - rl / 2 + 2); map.lineTo(mid, mid + rl / 2 - 2); map.stroke();
+    map.setLineDash([]);
+    map.fillStyle = '#ffffff';
+    map.fillRect(mid - rw / 2, mid - rl / 2, rw, 1.8);
+    map.fillRect(mid - rw / 2, mid + rl / 2 - 1.8, rw, 1.8);
+    // ring route (dashed, through every ring in order)
+    map.strokeStyle = 'rgba(255,190,90,.55)'; map.lineWidth = 1.2;
+    map.setLineDash([3.5, 3]);
+    map.beginPath();
+    state.rings.forEach(function (r, i) {
+      i === 0 ? map.moveTo(X(r.x), Y(r.z)) : map.lineTo(X(r.x), Y(r.z));
+    });
+    map.stroke(); map.setLineDash([]);
+    // target line: plane -> next ring (or runway when all lit)
+    const p = state.plane;
+    const next = state.rings[state.ringsDone];
+    const tx = next ? X(next.x) : mid, ty = next ? Y(next.z) : mid;
+    map.strokeStyle = 'rgba(255,233,140,.9)'; map.lineWidth = 1.5;
+    map.setLineDash([4.5, 3]);
+    map.beginPath(); map.moveTo(X(p.x), Y(p.z)); map.lineTo(tx, ty); map.stroke();
+    map.setLineDash([]);
+    // rings: done = green, next = pulsing gold, upcoming = orange, numbered
+    state.rings.forEach(function (r, i) {
+      const cx = X(r.x), cy = Y(r.z);
+      if (i === state.ringsDone && !r.done) {
+        const pulse = 6.5 + Math.sin(state.t * 5) * 1.9;
+        map.strokeStyle = 'rgba(255,226,122,.95)'; map.lineWidth = 1.8;
+        map.beginPath(); map.arc(cx, cy, pulse, 0, 7); map.stroke();
+      }
+      map.fillStyle = r.done ? '#57d977' : i === state.ringsDone ? '#ffe27a' : '#ff9a3e';
+      map.strokeStyle = 'rgba(40,26,10,.85)'; map.lineWidth = 1;
+      map.beginPath(); map.arc(cx, cy, i === state.ringsDone ? 4.4 : 3.7, 0, 7);
+      map.fill(); map.stroke();
+      map.fillStyle = '#2c1c08';
+      map.font = 'bold 6.5px Georgia'; map.textAlign = 'center'; map.textBaseline = 'middle';
+      map.fillText(r.done ? '✓' : String(i + 1), cx, cy + 0.4);
+    });
+    // plane arrow with heading, white with dark outline + nose tick
+    map.save();
+    map.translate(X(p.x), Y(p.z));
+    map.rotate(Math.atan2(Math.sin(p.heading), -Math.cos(p.heading)) + Math.PI);
+    map.fillStyle = '#ffffff'; map.strokeStyle = 'rgba(20,20,40,.9)'; map.lineWidth = 1.2;
+    map.beginPath();
+    map.moveTo(0, -9.5); map.lineTo(3.2, -1); map.lineTo(8, 4.5); map.lineTo(3, 4.5);
+    map.lineTo(3, 8); map.lineTo(-3, 8); map.lineTo(-3, 4.5); map.lineTo(-8, 4.5);
+    map.lineTo(-3.2, -1); map.closePath();
+    map.fill(); map.stroke();
+    map.restore();
+    map.restore(); // un-clip
+    // rim + north marker
+    map.strokeStyle = 'rgba(255,220,170,.55)'; map.lineWidth = 1.4;
+    map.beginPath(); map.arc(mid, mid, mid - 2, 0, 7); map.stroke();
+    map.fillStyle = '#ffe9a3';
+    map.beginPath();
+    map.moveTo(mid, 3); map.lineTo(mid + 4.6, 13); map.lineTo(mid, 10.6); map.lineTo(mid - 4.6, 13);
+    map.closePath(); map.fill();
+    map.font = 'bold 10px Georgia'; map.textAlign = 'center'; map.textBaseline = 'middle';
+    map.fillStyle = '#fff3cf';
+    map.fillText('N', mid + 11, 9);
+  }
+  function showTitle(state) {
+    overlay.classList.remove('hidden');
+    overlay.classList.remove('end');
+    overlay.classList.add('title');
+    const cards = SC.MISSIONS.map(function (m, i) {
+      return '<div class="card' + (i === state.mission ? ' sel' : '') + '"><h3>' + (i + 1) + ' · ' + m.name +
+        '</h3><p>' + m.blurb + '</p><p>' + m.rings + ' rings · ' + m.time + 's · fuel ' + m.fuel + '</p></div>';
+    }).join('');
+    const seasonCards = [['spring', '🌸 Spring'], ['summer', '☀ Summer'], ['autumn', '🍂 Autumn'], ['winter', '❄ Winter']]
+      .map(function (sc, i) {
+        return '<div class="card season' + (sc[0] === state.season ? ' sel' : '') + '" data-season="' + sc[0] +
+          '"><h3>' + sc[1] + '</h3><p>key ' + (4 + i) + '</p></div>';
+      }).join('');
+    overlay.innerHTML = '<h1>Sky Courier</h1><h2>LANTERN RUN · 3D</h2>' +
+      '<p class="intro">Thread every glowing lantern ring in order, then land gently on the home runway to win. ' +
+      'Crash into the ground, run out of time, or land before the rings are lit and the mail run fails. ' +
+      'Follow the gold marker on the minimap to the next ring.</p>' +
+      '<div class="cards mission">' + cards + '</div>' +
+      '<div class="cards season-row">' + seasonCards + '</div>' +
+      '<p class="controls"><b>Enter / Click</b> to fly · <b>1 2 3</b> mission · <b>4 5 6 7</b> or click season<br>' +
+      'Arrows / WASD steer · mouse steers too · Shift/Ctrl throttle · Space brake · P pause · R restart</p>';
+  }
+  function showEnd(state) {
+    overlay.classList.remove('hidden');
+    overlay.classList.remove('title');
+    overlay.classList.add('end');
+    overlay.innerHTML = '<h1>' + (state.phase === 'won' ? 'Delivered!' : 'Flight Over') + '</h1>' +
+      '<h2>SCORE ' + state.score + '</h2><p>' + state.endText + '</p>' +
+      '<p><b>Enter / R</b> fly again · <b>M</b> back to missions</p>';
+  }
+  function hideOverlay() { overlay.classList.add('hidden'); overlay.classList.remove('title', 'end'); overlay.innerHTML = ''; }
+  return { draw, showTitle, showEnd, hideOverlay };
+};
